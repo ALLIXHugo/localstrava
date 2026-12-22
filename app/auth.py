@@ -74,7 +74,12 @@ class Guard:
                 msg["headers"] = [*msg["headers"], (b"x-robots-tag", b"noindex, nofollow"),
                                   (b"x-frame-options", b"DENY"), (b"x-content-type-options", b"nosniff"),
                                   (b"referrer-policy", b"strict-origin-when-cross-origin")]
-                if not path.startswith("/static/"):
+                if path.startswith("/static/"):
+                    if msg["status"] == 200:  # adresse datée (?v=) : gardée un an ; bibliothèques : 30 jours
+                        dated = b"v=" in scope.get("query_string", b"")
+                        age = 31536000 if dated else 2592000 if "/vendor/" in path else 0
+                        msg["headers"].append((b"cache-control", b"public, max-age=%d" % age))
+                elif not any(k == b"cache-control" for k, _ in msg["headers"]):
                     msg["headers"].append((b"cache-control", b"no-store"))
             await send(msg)
 

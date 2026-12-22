@@ -1,5 +1,10 @@
 """Site local : FastAPI sert les pages HTML et les données JSON des graphes."""
+import gzip
+import hashlib
 import json
+import os
+import time
+from collections import OrderedDict
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -9,18 +14,23 @@ from fastapi import Body, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from config import ALLOWED_HOSTS, GROUP_LABELS
-from db import connect, ensure_schema
+from db import connect, ensure_schema, pooled
 from strava.derive import derive_all, regroup
 
 from . import auth, stats, syncer
 
 HERE = Path(__file__).resolve().parent
+# version du code : les réponses gardées par le navigateur restent valables après une mise en veille
+# du serveur, mais plus après un déploiement
+BUILD = os.getenv("RENDER_GIT_COMMIT") or str(time.time())
 app = FastAPI(title="Mes stats Strava")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 # seules les adresses connues sont acceptées (bloque le « DNS rebinding »)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 app.add_middleware(auth.Guard)  # ajouté en dernier = exécuté en premier
@@ -55,9 +65,42 @@ def _default(x):
     raise TypeError(f"{type(x).__name__} non sérialisable")
 
 
+def dumps(data):
+    return json.dumps(data, default=_default, ensure_ascii=False, separators=(",", ":")).encode()
+
+
 def as_json(data):
-    return Response(json.dumps(data, default=_default, ensure_ascii=False, separators=(",", ":")),
-                    media_type="application/json")
+    return Response(dumps(data), media_type="application/json")
+
+
+_cache = OrderedDict()  # adresse -> (version des données, réponse compressée)
+CACHE_MAX = 60
+
+
+def cached(request, compute):
+    """Réponse gardée en mémoire tant que les données ne changent pas (synchro, exclusion, jour suivant)."""
+    with pooled() as conn:
+        version = stats.data_version(conn)
+        # seuls les paramètres connus comptent, pour ne pas remplir la mémoire
+        key = f"{request.url.path}?{request.query_params.get('year', '')}"
+        etag = '"' + hashlib.sha256(f"{key}|{version}|{BUILD}".encode()).hexdigest()[:24] + '"'
+        headers = {"ETag": etag, "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}
+        if etag in request.headers.get("if-none-match", ""):
+            return Response(status_code=304, headers=headers)
+        hit = _cache.get(key)
+        if hit and hit[0] == version:
+            body = hit[1]
+        else:
+            data = compute(conn)
+            if data is None:
+                raise HTTPException(404)
+            body = gzip.compress(dumps(data), 5)
+            _cache[key] = (version, body)
+            while len(_cache) > CACHE_MAX:
+                _cache.popitem(last=False)
+    if "gzip" not in request.headers.get("accept-encoding", ""):
+        return Response(gzip.decompress(body), headers=headers, media_type="application/json")
+    return Response(body, headers={**headers, "Content-Encoding": "gzip"}, media_type="application/json")
 
 
 @app.exception_handler(psycopg.OperationalError)
@@ -77,7 +120,7 @@ def bad_value(request: Request, exc):
 
 
 def page(request, template, active, **ctx):
-    with connect() as conn:
+    with pooled() as conn:
         status = stats.sync_status(conn)
     return templates.TemplateResponse(request, template, {"nav": NAV, "active": active, "status": status,
                                                          "auth": auth.ENABLED, **ctx})
@@ -136,44 +179,35 @@ def activity_page(request: Request, aid: int):
 
 # ------------------------------------------------------------------ API JSON
 @app.get("/api/overview")
-def api_overview(year: int | None = None):
-    with connect() as conn:
-        return as_json(stats.overview_payload(conn, year))
+def api_overview(request: Request, year: int | None = None):
+    return cached(request, lambda conn: stats.overview_payload(conn, year))
 
 
 @app.get("/api/sport/{group}")
-def api_sport(group: str, year: int | None = None):
+def api_sport(request: Request, group: str, year: int | None = None):
     if group not in GROUPS:
         raise HTTPException(404)
-    with connect() as conn:
-        return as_json(stats.sport_payload(conn, group, year))
+    return cached(request, lambda conn: stats.sport_payload(conn, group, year))
 
 
 @app.get("/api/wrap")
-def api_wrap(year: int | None = None):
-    with connect() as conn:
-        return as_json(stats.wrap_payload(conn, year))
+def api_wrap(request: Request, year: int | None = None):
+    return cached(request, lambda conn: stats.wrap_payload(conn, year))
 
 
 @app.get("/api/map/{group}")
-def api_map(group: str, year: int | None = None):
-    with connect() as conn:
-        return as_json(stats.map_tracks(conn, group, year))
+def api_map(request: Request, group: str, year: int | None = None):
+    return cached(request, lambda conn: stats.map_tracks(conn, group, year))
 
 
 @app.get("/api/activity/{aid}")
-def api_activity(aid: int):
-    with connect() as conn:
-        data = stats.activity_payload(conn, aid)
-    if not data:
-        raise HTTPException(404)
-    return as_json(data)
+def api_activity(request: Request, aid: int):
+    return cached(request, lambda conn: stats.activity_payload(conn, aid))
 
 
 @app.get("/api/filters")
-def api_filters():
-    with connect() as conn:
-        return as_json(stats.filter_options(conn))
+def api_filters(request: Request):
+    return cached(request, stats.filter_options)
 
 
 @app.get("/api/activities")
@@ -182,7 +216,7 @@ def api_activities(request: Request, types: list[str] = Query(default=[]), group
                    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
     q = dict(request.query_params)
     q.update(types=types, groups=groups, gear=gear, workout=workout, limit=limit, offset=offset)
-    with connect() as conn:
+    with pooled() as conn:
         return as_json(stats.activities_list(conn, q))
 
 
@@ -206,7 +240,7 @@ def api_sync_stop(x_site: str = Header()):
 
 @app.post("/api/activity/{aid}/flags")
 def api_flags(aid: int, body: dict = Body(...)):
-    with connect() as conn:
+    with pooled() as conn:
         r = stats.set_flags(conn, aid, body.get("hidden"), body.get("excluded"))
     if not r:
         raise HTTPException(404)

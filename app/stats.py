@@ -795,9 +795,10 @@ def overview_payload(conn, year=None):
 
 # ------------------------------------------------------------------ carte
 def map_tracks(conn, group, year):
+    # tracé simplifié de Strava : bien plus léger, suffisant pour des centaines de traces à la fois
     g, params = _filter(group, year)
     rows = conn.execute(f"""SELECT a.id, a.name, a.sport_type, a.sport_group, a.start_date_local,
-               coalesce(a.polyline, a.summary_polyline) pl
+               coalesce(nullif(a.summary_polyline, ''), a.polyline) pl
         FROM activities a WHERE coalesce(a.polyline, a.summary_polyline) <> '' {g}
         ORDER BY a.start_date_local""", params).fetchall()
     return [{"id": r["id"], "name": r["name"], "group": r["sport_group"], "type": r["sport_type"],
@@ -805,6 +806,14 @@ def map_tracks(conn, group, year):
 
 
 # ------------------------------------------------------------------ statut synchro
+def data_version(conn):
+    """Empreinte des données : change après une synchro, un recalcul, une exclusion ou un changement de jour."""
+    r = conn.execute("""SELECT count(*) n, max(updated_at) u, max(derived_at) d,
+        sum(id) FILTER (WHERE hidden) h, sum(id) FILTER (WHERE excluded) e,
+        (SELECT max(finished_at) FROM sync_runs) s FROM activities""").fetchone()
+    return "|".join(str(v) for v in (date.today(), *r.values()))
+
+
 def sync_status(conn):
     r = conn.execute("""SELECT count(*) n,
         count(*) FILTER (WHERE detail_status='ok') det,
