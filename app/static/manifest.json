@@ -1,0 +1,5 @@
+{
+  "name": "Mes stats", "short_name": "Mes stats", "start_url": "/", "display": "standalone", "lang": "fr",
+  "background_color": "#0c1013", "theme_color": "#0c1013",
+  "icons": [{ "src": "/static/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1013">
+  <title>Connexion · Mes stats</title>
+  <link rel="stylesheet" href="{{ static_url('style.css') }}">
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="apple-touch-icon" href="/static/icon.png">
+</head>
+<body class="login">
+  <form method="post" action="/login">
+    <div class="brand"><svg viewBox="0 0 28 20" aria-hidden="true"><path d="M0 20 9 4l5 8 4-6 10 14z"/></svg>Mes stats</div>
+    <label for="password">Mot de passe</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus class="finput">
+    {% if error %}<p role="alert" class="down">{{ error }}</p>{% endif %}
+    <button class="btn primary">Se connecter</button>
+  </form>
+</body>
+</html>

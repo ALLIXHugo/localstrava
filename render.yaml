@@ -1,0 +1,32 @@
+# Hébergement Render (gratuit) : tableau de bord > New > Blueprint > choisir ce dépôt
+services:
+  - type: web
+    name: mes-stats
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      - key: TZ
+        value: Europe/Paris
+      - key: PGTZ
+        value: Europe/Paris
+      - key: SESSION_SECRET
+        generateValue: true
+      # valeurs secrètes : Render les demande à la création, elles ne sont jamais dans le code
+      - key: DATABASE_URL
+        sync: false
+      - key: SITE_PASSWORD
+        sync: false
+      - key: STRAVA_CLIENT_ID
+        sync: false
+      - key: STRAVA_CLIENT_SECRET
+        sync: false
+      - key: FC_MAX
+        sync: false
+      - key: FC_REPOS
+        sync: false
