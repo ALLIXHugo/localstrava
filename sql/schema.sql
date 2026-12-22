@@ -260,3 +260,7 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS hidden   BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS excluded BOOLEAN NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS idx_act_gear ON activities (gear_id);
+-- ville et departement de depart (located : deja cherche, meme si rien n'a ete trouve)
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS city       TEXT;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS department TEXT;
+ALTER TABLE activities ADD COLUMN IF NOT EXISTS located    BOOLEAN NOT NULL DEFAULT false;

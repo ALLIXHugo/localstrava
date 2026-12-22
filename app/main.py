@@ -5,6 +5,7 @@ import json
 import os
 import time
 from collections import OrderedDict
+from contextlib import ExitStack, contextmanager
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -77,21 +78,49 @@ _cache = OrderedDict()  # adresse -> (version des données, réponse compressée
 CACHE_MAX = 60
 
 
+@contextmanager
+def lazy_conn():
+    """Connexion prise seulement si on en a besoin (rien à lire en base si la réponse est en mémoire)."""
+    with ExitStack() as stack:
+        yield lambda: stack.enter_context(pooled())
+
+
+_info = None  # (heure, version des données, état de la synchro), relu en base au plus toutes les 15 s
+
+
+def info():
+    global _info
+    now = _info
+    if now is None or time.monotonic() - now[0] > 15:
+        with pooled() as conn:
+            version = hashlib.sha256(f"{stats.data_version(conn)}|{BUILD}".encode()).hexdigest()[:16]
+            now = _info = (time.monotonic(), version, stats.sync_status(conn))
+    return now
+
+
+def forget_info():
+    global _info
+    _info = None
+
+
 def cached(request, compute):
     """Réponse gardée en mémoire tant que les données ne changent pas (synchro, exclusion, jour suivant)."""
-    with pooled() as conn:
-        version = stats.data_version(conn)
+    version = info()[1]
+    with lazy_conn() as conn:
         # seuls les paramètres connus comptent, pour ne pas remplir la mémoire
         key = f"{request.url.path}?{request.query_params.get('year', '')}"
-        etag = '"' + hashlib.sha256(f"{key}|{version}|{BUILD}".encode()).hexdigest()[:24] + '"'
-        headers = {"ETag": etag, "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}
+        etag = '"' + hashlib.sha256(f"{key}|{version}".encode()).hexdigest()[:24] + '"'
+        # adresse qui porte la version actuelle : le navigateur la garde sans redemander
+        fresh = request.query_params.get("v") == version
+        headers = {"ETag": etag, "Vary": "Accept-Encoding",
+                   "Cache-Control": "private, max-age=604800, immutable" if fresh else "private, no-cache"}
         if etag in request.headers.get("if-none-match", ""):
             return Response(status_code=304, headers=headers)
         hit = _cache.get(key)
         if hit and hit[0] == version:
             body = hit[1]
         else:
-            data = compute(conn)
+            data = compute(conn())
             if data is None:
                 raise HTTPException(404)
             body = gzip.compress(dumps(data), 5)
@@ -120,10 +149,11 @@ def bad_value(request: Request, exc):
 
 
 def page(request, template, active, **ctx):
-    with pooled() as conn:
-        status = stats.sync_status(conn)
-    return templates.TemplateResponse(request, template, {"nav": NAV, "active": active, "status": status,
-                                                         "auth": auth.ENABLED, **ctx})
+    _, version, status = info()
+    # « no-cache » : toujours vérifiée auprès du site, mais le bouton Précédent reste instantané
+    return templates.TemplateResponse(request, template, {"nav": NAV, "active": active, "status": status, "version": version,
+                                                         "auth": auth.ENABLED, **ctx},
+                                      headers={"Cache-Control": "private, no-cache"})
 
 
 # ------------------------------------------------------------------ connexion
@@ -146,6 +176,7 @@ async def login_submit(request: Request):
 def logout():
     r = RedirectResponse("/login", 303)
     r.delete_cookie(auth.COOKIE)
+    r.headers["Clear-Site-Data"] = '"cache"'  # efface les données gardées par le navigateur
     return r
 
 
@@ -222,6 +253,7 @@ def api_activities(request: Request, types: list[str] = Query(default=[]), group
 
 @app.get("/api/sync")
 def api_sync_status():
+    forget_info()
     return syncer.status()
 
 
@@ -242,6 +274,7 @@ def api_sync_stop(x_site: str = Header()):
 def api_flags(aid: int, body: dict = Body(...)):
     with pooled() as conn:
         r = stats.set_flags(conn, aid, body.get("hidden"), body.get("excluded"))
+    forget_info()
     if not r:
         raise HTTPException(404)
     return r

@@ -23,6 +23,7 @@
       watching = false;
       const ok = s.code === 0 && !s.lines.some(l => l.startsWith('Erreur'));
       title.textContent = stopped ? 'Synchro arrêtée' : ok ? 'Synchro terminée' : 'La synchro a échoué';
+      markChanged();
       acts.append(el('button', { class: 'btn primary', onclick: () => location.reload() }, 'Actualiser la page'));
       panel.hidden = false;
     }
@@ -45,5 +46,5 @@
     call('POST').then(show).catch(fail);
   };
   // synchro lancée depuis une autre page : on reprend le suivi
-  call('GET').then(s => { if (s.running) show(s); }).catch(() => {});
+  whenActive(() => call('GET').then(s => { if (s.running) show(s); }).catch(() => {}));
 })();

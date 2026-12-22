@@ -203,7 +203,8 @@ function hero(root, { kicker, title, num, unit, sub, years, color = C.s[0], trac
   h.append(txt);
   if (years) { const y = el('div', { class: 'hero-years' }); yearButtons(y, years); h.append(y); }
   root.append(h);
-  if (traces) Promise.resolve(traces).then(pl => {
+  // après le premier affichage : dessiner des centaines de traces prend du temps
+  if (traces) Promise.all([traces, new Promise(r => requestAnimationFrame(() => setTimeout(r, 60)))]).then(([pl]) => {
     if (single) bg.classList.add('single');
     bg.innerHTML = tracesSVG(pl, single ? { color, width: 3, opacity: 0.95, meet: true, W: 600, H: 400 } : { color, width: 1, opacity: 0.22 });
     bg.classList.add('in');
@@ -322,7 +323,22 @@ function facts(parent, items) {
   return g;
 }
 
+// exécute fn quand l'élément approche de l'écran
+function whenNear(node, fn) {
+  const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); fn(); } }, { rootMargin: '500px' });
+  io.observe(node);
+  return io;
+}
+
 // ------------------------------------------------------------------ Chart.js
+// un graphe n'est dessiné que lorsqu'il approche de l'écran : la page s'affiche bien plus vite
+const ChartNow = window.Chart;
+window.Chart = function (canvas, config) {
+  let chart = null;
+  const io = whenNear(canvas, () => { chart = new ChartNow(canvas, config); });
+  return { destroy() { io.disconnect(); if (chart) chart.destroy(); } };
+};
+Chart.defaults = ChartNow.defaults;
 Chart.defaults.color = C.text2;
 Chart.defaults.borderColor = C.grid;
 Chart.defaults.font.family = 'Barlow, system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -471,24 +487,27 @@ function matrix(container, m, valueFmt, totalFmt = valueFmt) {
 }
 
 // ------------------------------------------------------------------ tableau triable
-function table(container, columns, rows, { search = false, maxHeight } = {}) {
+function table(container, columns, rows, { search = false, maxHeight, limit = Infinity } = {}) {
   let sortKey = null, asc = false, filter = '';
   const wrap = el('div', { class: 'tbl-wrap' });
   if (maxHeight) wrap.style.maxHeight = maxHeight;
-  const input = search ? el('input', { class: 'search', placeholder: 'Rechercher une sortie…', oninput: e => { filter = e.target.value.toLowerCase(); draw(); } }) : null;
+  const input = search ? el('input', { class: 'search', placeholder: 'Nom, lieu ou date…', oninput: e => { filter = e.target.value.toLowerCase(); draw(); } }) : null;
   if (input) container.append(input);
   container.append(wrap);
   function draw() {
     let r = rows;
-    if (filter) r = r.filter(x => (x.name || '').toLowerCase().includes(filter) || (x.date || '').includes(filter));
+    if (filter) r = r.filter(x => (x.name || '').toLowerCase().includes(filter) || (x.place || '').toLowerCase().includes(filter) || (x.date || '').includes(filter));
     if (sortKey) {
       const col = columns.find(c => c.key === sortKey);
       const get = col.sortVal || (x => x[sortKey]);
       r = [...r].sort((a, b) => { const va = get(a), vb = get(b); if (va == null) return 1; if (vb == null) return -1; return (va > vb ? 1 : va < vb ? -1 : 0) * (asc ? 1 : -1); });
     }
     let h = '<table class="t"><thead><tr>' + columns.map(c => `<th data-k="${c.key}" class="${c.num ? 'num' : ''} ${sortKey === c.key ? 'sorted' + (asc ? ' asc' : '') : ''}">${c.label}</th>`).join('') + '</tr></thead><tbody>';
+    const hiddenRows = r.length - limit;
+    if (hiddenRows > 0) r = r.slice(0, limit);
     for (const x of r) h += '<tr>' + columns.map(c => `<td class="${c.num ? 'num' : ''}">${c.fmt ? c.fmt(x[c.key], x) : esc(x[c.key] ?? '–')}</td>`).join('') + '</tr>';
     wrap.innerHTML = h + '</tbody></table>';
+    if (hiddenRows > 0) wrap.append(el('button', { class: 'btn', style: 'display:block;margin:12px auto', onclick: () => { limit = Infinity; draw(); } }, `Afficher les ${fmt.n(hiddenRows)} autres`));
     wrap.querySelectorAll('th').forEach(th => th.onclick = () => {
       const k = th.dataset.k;
       if (sortKey === k) asc = !asc; else { sortKey = k; asc = false; }
@@ -514,6 +533,15 @@ function decodePolyline(str) {
   return out;
 }
 
+// Leaflet n'est chargé que lorsqu'une carte approche de l'écran
+let _leaflet;
+const loadLeaflet = () => _leaflet || (_leaflet = new Promise((ok, ko) => {
+  document.head.append(el('link', { rel: 'stylesheet', href: '/static/vendor/leaflet.css' }));
+  const s = el('script', { src: '/static/vendor/leaflet.js' });
+  s.onload = ok; s.onerror = () => ko(new Error('Leaflet'));
+  document.head.append(s);
+}));
+
 function baseMap(div) {
   const map = L.map(div, { preferCanvas: true, zoomControl: true });
   // tuiles OpenStreetMap standard (les mêmes que folium), sans clé API
@@ -528,7 +556,7 @@ function tracksMap(container, url, colorFn) {
   container.append(div);
   const note = el('div', { class: 'hint', style: 'margin-top:8px' }, 'Chargement des traces…');
   container.append(note);
-  fetchOnce(url).then(tracks => {
+  whenNear(div, () => Promise.all([fetchOnce(url), loadLeaflet()]).then(([tracks]) => {
     if (!tracks.length) { div.remove(); note.textContent = 'Aucune trace GPS.'; return; }
     const map = baseMap(div);
     const renderer = L.canvas({ padding: 0.5 });
@@ -550,7 +578,7 @@ function tracksMap(container, url, colorFn) {
     const core = L.latLngBounds([q(lat, 0.1), q(lng, 0.1)], [q(lat, 0.9), q(lng, 0.9)]);
     map.fitBounds(core.isValid() ? core.pad(0.4) : bounds, { maxZoom: 13 });
     note.textContent = `${nf(0).format(tracks.length)} traces · clique sur une trace pour ouvrir l'activité`;
-  }).catch(e => { note.textContent = `Traces non chargées (${e.message}).`; });
+  }).catch(e => { note.textContent = `Traces non chargées (${e.message}).`; }));
 }
 
 // légende HTML simple (quand Chart.js n'affiche pas la sienne)
@@ -560,12 +588,29 @@ function legendRow(parent, items) {
   parent.append(r);
 }
 
-function fetchJSON(url) { return fetch(url).then(r => { if (r.status === 401) location = '/login'; if (!r.ok) throw new Error(r.status); return r.json(); }); }
+// l'adresse porte la version des données : tant qu'elles n'ont pas changé, le navigateur ne redemande rien
+const versioned = url => /^\/api\/(overview|sport|map|wrap|activity|filters)/.test(url) ? url + (url.includes('?') ? '&' : '?') + 'v=' + DATA_V : url;
+// charge d'avance, une par une, les données des autres pages (une seule fois par version)
+function warmUp() {
+  if (navigator.connection?.saveData || sessionStorage.warm === DATA_V) return;
+  const urls = ['/api/overview', '/api/map/all', ...Object.keys(GROUP_URL).flatMap(g => [`/api/sport/${g}`, `/api/map/${g}`]), '/api/filters', '/api/wrap'];
+  (async () => {
+    for (const u of urls) { const r = await fetch(versioned(u), { priority: 'low' }); if (!r.ok) return; await r.arrayBuffer(); }
+    sessionStorage.warm = DATA_V;
+  })().catch(() => {});
+}
+const whenActive = fn => document.prerendering ? document.addEventListener('prerenderingchange', fn, { once: true }) : fn();
+addEventListener('load', () => whenActive(() => setTimeout(warmUp, 1500)));
+// retour arrière sur une page gardée en mémoire alors que les données ont changé
+addEventListener('pageshow', e => { if (e.persisted && sessionStorage.changed > +performance.timeOrigin) location.reload(); });
+const markChanged = () => { sessionStorage.changed = Date.now(); };
+
+function fetchJSON(url) { return fetch(versioned(url)).then(r => { if (r.status === 401) location = '/login'; if (!r.ok) throw new Error(r.status); return r.json(); }); }
 
 // ------------------------------------------------------------------ masquer / exclure une sortie
 function setFlags(id, body) {
   return fetch(`/api/activity/${id}/flags`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    .then(r => { if (!r.ok) throw new Error(r.status); markChanged(); return r.json(); });
 }
 // bouton en deux temps : 1er clic = « Confirmer ? », 2e clic = action
 function confirmButton(label, confirmLabel, cls, action) {

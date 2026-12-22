@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title }} · Mes stats Strava</title>
-  <link rel="stylesheet" href="/static/vendor/leaflet.css">
   <link rel="stylesheet" href="{{ static_url('style.css') }}">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='5' fill='%23e76624'/%3E%3C/svg%3E">
   <meta name="theme-color" content="#0c1013">
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icon.png">
+  <!-- la page suivante est préchargée dès le survol (ou le toucher) d'un lien -->
+  <script type="speculationrules">{"prefetch": [{"where": {"and": [{"href_matches": "/*"}, {"not": {"href_matches": "/login"}}]}, "eagerness": "moderate"}]}</script>
 </head>
 <body{% if active in ('velo', 'course', 'natation', 'rando', 'ski') %} style="--accent: var(--g-{{ active }})"{% endif %}>
 <header class="top">
@@ -38,7 +39,7 @@
 </main>
 {% if auth %}<form class="logout" method="post" action="/logout"><button class="btn">Se déconnecter</button></form>
 {% endif %}<script src="/static/vendor/chart.umd.js"></script>
-<script src="/static/vendor/leaflet.js"></script>
+<script>const DATA_V = "{{ version }}";</script>
 <script src="{{ static_url('js/app.js') }}"></script>
 <script src="{{ static_url('js/sync.js') }}"></script>
 {% block scripts %}{% endblock %}

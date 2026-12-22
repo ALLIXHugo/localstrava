@@ -15,7 +15,7 @@ function render(a) {
   const pl = a.polyline || a.summary_polyline;
   hero(root, { kicker: `${typeLabel(a.sport_type)} · ${fmt.date(d)} à ${t.replace(':', 'h')}`, title: a.name,
     num: fmt.n(a.distance / 1000, 2), unit: `km · ${a.total_elevation_gain ? fmt.n(a.total_elevation_gain) + ' m D+ · ' : ''}${fmt.hms(a.moving_time)}`, color: main,
-    sub: [back, a.device_name && esc(a.device_name), a.gear_name && esc(a.gear_name),
+    sub: [back, a.place && `<b>${esc(a.place)}</b>`, a.device_name && esc(a.device_name), a.gear_name && esc(a.gear_name),
       `<a class="act" href="https://www.strava.com/activities/${a.id}" target="_blank" rel="noopener">Voir sur Strava ↗</a>`].filter(Boolean).join(' · '),
     ridge: a.streams && a.streams.altitude, ridgeLabel: 'profil d\'altitude',
     traces: pl ? [pl] : null, single: true });
@@ -56,7 +56,7 @@ function render(a) {
     cc.card.append(box);
     const go = () => window.View3D.mount(box, a).then(ok => { if (!ok) g3.previousSibling.remove(), g3.remove(); })
       .catch(err => { box.innerHTML = '<div class="empty-note">La vue 3D n\'a pas pu démarrer (WebGL désactivé ?).</div>'; console.error(err); });
-    window.View3D ? go() : window.addEventListener('view3d-ready', go, { once: true });
+    whenActive(() => whenNear(box, () => window.View3D ? go() : window.addEventListener('view3d-ready', go, { once: true })));
   }
   const grid = section(root, 'Parcours');
   // ---- carte
@@ -66,13 +66,13 @@ function render(a) {
     if (pts && pts.length > 1) {
       const div = el('div', { class: 'map small' });
       cc.card.append(div);
-      setTimeout(() => {
+      whenNear(div, () => loadLeaflet().then(() => {
         const map = baseMap(div);
         const line = L.polyline(pts, { color: main, weight: 4 }).addTo(map);
         L.circleMarker(pts[0], { radius: 6, color: '#fff', fillColor: C.s[5], fillOpacity: 1, weight: 2 }).addTo(map).bindTooltip('Départ');
         L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#fff', fillColor: C.s[7], fillOpacity: 1, weight: 2 }).addTo(map).bindTooltip('Arrivée');
         map.fitBounds(line.getBounds(), { padding: [20, 20] });
-      });
+      }));
     } else cc.card.append(el('div', { class: 'empty-note' }, a.trainer ? 'Sortie sur home trainer : pas de trace GPS.' : 'Pas de trace GPS.'));
   }
   // ---- zones

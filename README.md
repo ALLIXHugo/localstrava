@@ -79,6 +79,7 @@ Ce que fait la synchro, dans l'ordre :
 | Profil + zones cardio | 2 |
 | Liste de toutes les activités | 1 appel pour 200 activités |
 | Équipement (vélos, chaussures) | 1 par équipement |
+| Ville et département de départ (geo.api.gouv.fr, OpenStreetMap à l'étranger) | 0 |
 | Détail de chaque activité (tours, splits, segments, tracé précis) | 1 par activité |
 | Streams de chaque activité (seconde par seconde : GPS, FC, puissance, altitude…) | 1 par activité |
 
@@ -220,6 +221,7 @@ site_strava/
 ├── synchro.bat / lancer_site.bat   raccourcis double-clic
 ├── sql/schema.sql      toutes les tables
 ├── strava/
+│   ├── lieux.py        ville et département de départ
 │   ├── client.py       appels API + gestion du quota + jetons
 │   └── derive.py       zones cardio, courbe de puissance, meilleurs efforts, montées, TRIMP
 └── app/

@@ -14,7 +14,7 @@ ACT_COLS = """id, name, sport_type, sport_group, start_date_local, distance, mov
     elapsed_time, total_elevation_gain, elev_high, average_speed, max_speed, average_heartrate,
     max_heartrate, average_watts, weighted_average_watts, max_watts, kilojoules, calories,
     average_cadence, average_temp, kudos_count, achievement_count, pr_count, trainer, commute,
-    gear_id, training_load, suffer_score, device_watts, workout_type, excluded"""
+    gear_id, training_load, suffer_score, device_watts, workout_type, excluded, city, department"""
 
 # vitesse affichée en km/h, en allure (min/km) ou en allure de nage (min/100 m)
 UNIT = {"velo": "speed", "course": "pace", "natation": "swim", "rando": "speed", "ski": "speed", "autre": "speed"}
@@ -50,6 +50,13 @@ def ref(a):
     """Référence courte vers une activité (pour lier depuis le site)."""
     return {"id": a["id"], "name": a["name"], "date": a["start_date_local"].strftime("%Y-%m-%d"),
             "sport_type": a["sport_type"]}
+
+
+def place(a):
+    """« Annecy (Haute-Savoie) », ou rien si le lieu est inconnu."""
+    if a["city"] and a["department"] and a["city"] != a["department"]:
+        return f"{a['city']} ({a['department']})"
+    return a["city"] or a["department"]
 
 
 def monday(x: date):
@@ -667,7 +674,7 @@ def sport_payload(conn, group, year=None):
     c["segments"] = top_segments(conn, group, year)
     p["charts"] = c
 
-    p["activities"] = [{**ref(a), "km": r1(km(a), 2), "moving_time": a["moving_time"],
+    p["activities"] = [{**ref(a), "place": place(a), "km": r1(km(a), 2), "moving_time": a["moving_time"],
                         "elev": r1(a["total_elevation_gain"], 0), "speed": a["average_speed"],
                         "hr": r1(a["average_heartrate"], 0), "watts": a["weighted_average_watts"] or r1(a["average_watts"], 0),
                         "kudos": a["kudos_count"]} for a in reversed(acts)]
@@ -788,7 +795,7 @@ def overview_payload(conn, year=None):
                                      "longest": {"km": r1(km(longest), 1), "act": ref(longest)},
                                      "elev": {"m": r1(elev_a["total_elevation_gain"], 0), "act": ref(elev_a)},
                                      "gap": regularity(sub).get("longest_gap")}
-    p["recent"] = [{**ref(a), "group": a["sport_group"], "km": r1(km(a), 1), "moving_time": a["moving_time"],
+    p["recent"] = [{**ref(a), "place": place(a), "group": a["sport_group"], "km": r1(km(a), 1), "moving_time": a["moving_time"],
                     "elev": r1(a["total_elevation_gain"], 0)} for a in list(reversed(acts))[:12]]
     return p
 
@@ -836,6 +843,7 @@ def activity_payload(conn, aid):
     for k in ("start_date", "detail_fetched_at", "streams_fetched_at", "derived_at", "created_at", "updated_at"):
         out[k] = None
     out["unit"] = UNIT.get(a["sport_group"], "speed")
+    out["place"] = place(a)
     out["laps"] = [dict(r) for r in conn.execute("SELECT * FROM laps WHERE activity_id=%s ORDER BY lap_index", (aid,))]
     out["splits"] = [dict(r) for r in conn.execute("SELECT * FROM splits WHERE activity_id=%s ORDER BY split", (aid,))]
     out["zones"] = [dict(r) for r in conn.execute("SELECT zone, seconds FROM hr_zone_time WHERE activity_id=%s ORDER BY zone", (aid,))]
@@ -989,8 +997,8 @@ def activities_list(conn, q):
     elif status == "excluded":
         where.append("a.excluded AND NOT a.hidden")
     if q.get("q"):
-        where.append("a.name ILIKE %s")
-        params.append(f"%{q['q']}%")
+        where.append("(a.name ILIKE %s OR a.city ILIKE %s OR a.department ILIKE %s)")
+        params += [f"%{q['q']}%"] * 3
     if q.get("types"):
         where.append("a.sport_type = ANY(%s)")
         params.append(q["types"])
@@ -1044,14 +1052,14 @@ def activities_list(conn, q):
     limit, offset = q["limit"], q["offset"]
     rows = conn.execute(f"""SELECT a.id, a.name, a.sport_type, a.sport_group, a.start_date_local, a.distance,
                a.moving_time, a.total_elevation_gain, a.average_speed, a.average_heartrate, a.kudos_count,
-               a.workout_type, a.hidden, a.excluded, a.trainer, coalesce(g.name, a.gear_id) gear
+               a.workout_type, a.hidden, a.excluded, a.trainer, a.city, a.department, coalesce(g.name, a.gear_id) gear
         FROM activities a LEFT JOIN gear g ON g.id=a.gear_id {w}
         ORDER BY a.{sort} {order} NULLS LAST, a.id DESC LIMIT %s OFFSET %s""", params + [limit, offset]).fetchall()
     wl = {c: lab for lab, codes in WORKOUTS.values() for c in codes}
     return {
         "total": agg["n"], "km": r1(agg["km"]), "seconds": agg["s"], "elev": r1(agg["elev"], 0), "kudos": agg["kudos"],
         "offset": offset, "limit": limit,
-        "rows": [{"id": r["id"], "name": r["name"], "sport_type": r["sport_type"], "group": r["sport_group"],
+        "rows": [{"id": r["id"], "name": r["name"], "place": place(r), "sport_type": r["sport_type"], "group": r["sport_group"],
                   "date": r["start_date_local"].strftime("%Y-%m-%d"), "time": r["start_date_local"].strftime("%H:%M"),
                   "km": r1((r["distance"] or 0) / 1000, 2), "moving_time": r["moving_time"],
                   "elev": r1(r["total_elevation_gain"], 0), "speed": r["average_speed"],

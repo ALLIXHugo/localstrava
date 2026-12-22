@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from config import sport_group
 from db import ensure_schema
 from strava.client import DailyLimitReached, StravaClient, StravaError, StravaUnavailable
+from strava.lieux import locate
 from strava.derive import (derive_activity, derive_all, load_zones, refresh_summary_loads,
                            regroup, trimp_k)
 
@@ -306,6 +307,7 @@ def main():
         regroup(conn)
         refresh_summary_loads(conn)
         sync_gear(cli, conn, full)
+        locate(conn)
         sync_details(cli, conn, streams, stats)
         n = derive_all(conn)
         if n:

@@ -52,6 +52,7 @@ function render(p) {
       <div class="rc-trace"></div>
       <div class="rc-k">${typeLabel(r.sport_type)} · ${fmt.date(r.date)}</div>
       <div class="rc-n">${esc(r.name)}</div>
+      <div class="rc-p">${esc(r.place || '')}</div>
       <div class="rc-v">${r.km ? `<b>${fmt.km(r.km)}</b>` : ''}<span>${fmt.dur(r.moving_time)}</span>${r.elev ? `<span>${fmt.m(r.elev)} D+</span>` : ''}</div>` });
     last8.append(a);
     return [r, a, col];

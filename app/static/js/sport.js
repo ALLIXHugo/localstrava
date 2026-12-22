@@ -389,6 +389,7 @@ function render(p) {
     table(cc.card, [
       { key: 'date', label: 'Date', fmt: fmt.date },
       { key: 'name', label: 'Nom', fmt: (v, r) => actLink(r) },
+      { key: 'place', label: 'Lieu', fmt: v => esc(v || '–') },
       { key: 'sport_type', label: 'Type', fmt: typeLabel },
       { key: 'km', label: 'Distance', num: true, fmt: v => fmt.km(v, 2) },
       { key: 'moving_time', label: 'Durée', num: true, fmt: fmt.dur },
@@ -397,7 +398,7 @@ function render(p) {
       { key: 'hr', label: 'FC', num: true, fmt: v => v ? fmt.n(v) : '–' },
       ...(GROUP === 'velo' ? [{ key: 'watts', label: 'Watts', num: true, fmt: v => v ? fmt.n(v) : '–' }] : []),
       { key: 'kudos', label: 'Kudos', num: true },
-    ], p.activities, { search: true, maxHeight: '640px' });
+    ], p.activities, { search: true, maxHeight: '640px', limit: 40 });
   }
   finishPage(root);
 }

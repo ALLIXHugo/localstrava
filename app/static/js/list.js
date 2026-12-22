@@ -41,7 +41,7 @@ function buildUI(opt) {
    ['30 derniers jours', iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)), iso(today)]].forEach(([lab, a, b]) =>
     quick.append(el('button', { class: 'chip', onclick: () => { S.from = a; S.to = b; f.querySelector('[name=from]').value = a || ''; f.querySelector('[name=to]').value = b || ''; refresh(); } }, lab)));
   f.append(row('Période', el('div', { class: 'frow' },
-    input('q', 'text', 'Nom de la sortie…', 'wide'), input('from', 'date'), el('span', { class: 'muted' }, 'au'), input('to', 'date'), quick)));
+    input('q', 'text', 'Nom, ville ou département…', 'wide'), input('from', 'date'), el('span', { class: 'muted' }, 'au'), input('to', 'date'), quick)));
 
   // --- ligne 2 : bornes
   f.append(el('div', { class: 'franges' },
@@ -195,7 +195,7 @@ function rowEl(r) {
   const tr = el('tr', { class: (r.hidden ? 'is-hidden ' : '') + (r.excluded ? 'is-excluded' : '') });
   tr.innerHTML = `
     <td>${fmt.date(r.date)} <span class="muted">${r.time}</span></td>
-    <td class="name">${actLink(r)}${r.workout ? ` <span class="pill">${r.workout}</span>` : ''}${r.excluded ? ' <span class="pill warn" title="Exclue des classements">exclue</span>' : ''}${r.hidden ? ' <span class="pill bad">supprimée</span>' : ''}</td>
+    <td class="name">${actLink(r)}${r.workout ? ` <span class="pill">${r.workout}</span>` : ''}${r.excluded ? ' <span class="pill warn" title="Exclue des classements">exclue</span>' : ''}${r.hidden ? ' <span class="pill bad">supprimée</span>' : ''}${r.place ? `<div class="place">${esc(r.place)}</div>` : ''}</td>
     <td><i class="sw" style="background:${GROUP_COLOR[r.group] || GROUP_COLOR.autre}"></i>${typeLabel(r.sport_type)}${r.trainer ? ' <span class="muted">(intérieur)</span>' : ''}</td>
     <td class="num">${fmt.km(r.km, 2)}</td>
     <td class="num">${fmt.dur(r.moving_time)}</td>
